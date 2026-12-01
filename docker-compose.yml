@@ -1,4 +1,4 @@
-services:
+﻿services:
   db:
     image: postgres:17
     container_name: barberbooking-db
@@ -10,6 +10,13 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+
+  mailpit:
+    image: axllent/mailpit
+    container_name: barberbooking-mail
+    ports:
+      - "8025:8025"   # interfaccia web: http://localhost:8025
+      - "1025:1025"   # SMTP
 
 volumes:
   pgdata:

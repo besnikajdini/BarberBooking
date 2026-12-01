@@ -12,6 +12,7 @@ public record CreateAppointmentRequest(Guid BarberId, Guid ServiceId, DateTimeOf
 public record AppointmentCreatedDto(Guid Id, string CancelToken, DateTimeOffset StartUtc, DateTimeOffset EndUtc);
 
 public enum BookingResult { Success, SlotTaken, Error }
+public enum CancelResult { Cancelled, NotFound, NotAllowed, Error }
 
 public class BookingApiClient(HttpClient http)
 {
@@ -36,5 +37,17 @@ public class BookingApiClient(HttpClient http)
         if (response.StatusCode == HttpStatusCode.Conflict) return (BookingResult.SlotTaken, null);
         if (!response.IsSuccessStatusCode) return (BookingResult.Error, null);
         return (BookingResult.Success, await response.Content.ReadFromJsonAsync<AppointmentCreatedDto>());
+    }
+
+    public async Task<CancelResult> CancelAsync(string cancelToken)
+    {
+        var response = await http.DeleteAsync($"api/appointments/{Uri.EscapeDataString(cancelToken)}");
+        return response.StatusCode switch
+        {
+            HttpStatusCode.NoContent => CancelResult.Cancelled,
+            HttpStatusCode.NotFound => CancelResult.NotFound,
+            HttpStatusCode.BadRequest => CancelResult.NotAllowed,
+            _ => CancelResult.Error
+        };
     }
 }
