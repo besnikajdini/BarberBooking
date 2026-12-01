@@ -1,6 +1,7 @@
 ﻿using System.Text.Json.Serialization;
 using BarberBooking.Api.Data;
 using BarberBooking.Api.Endpoints;
+using BarberBooking.Api.Notifications;
 using BarberBooking.Core.Entities;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
@@ -14,7 +15,11 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IPasswordHasher<StaffUser>, PasswordHasher<StaffUser>>();
 
-// gli enum (es. Status) viaggiano come testo: "Completed" invece di 2
+// notifiche
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+builder.Services.AddHostedService<ReminderWorker>();
+
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 

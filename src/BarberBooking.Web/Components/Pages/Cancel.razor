@@ -1,0 +1,61 @@
+﻿@page "/cancel/{Token}"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using BarberBooking.Web.Services
+@inject BookingApiClient Api
+
+<PageTitle>Termin stornieren</PageTitle>
+
+<p class="eyebrow">BarberBooking</p>
+
+@if (result is null)
+{
+    <h1>Termin stornieren?</h1>
+    <p class="muted">Möchtest du deinen Termin wirklich stornieren? Der Platz wird dann für andere Kunden freigegeben.</p>
+    <button class="primary" disabled="@busy" @onclick="CancelAppointment">
+        @(busy ? "Wird storniert…" : "Ja, Termin stornieren")
+    </button>
+}
+else if (result == CancelResult.Cancelled)
+{
+    <h1>Termin storniert</h1>
+    <p class="muted">Dein Termin wurde storniert. Bis zum nächsten Mal!</p>
+}
+else if (result == CancelResult.NotAllowed)
+{
+    <h1>Nicht mehr möglich</h1>
+    <p class="muted">Dieser Termin wurde bereits storniert oder hat schon stattgefunden. Bitte kontaktiere den Barbershop direkt.</p>
+}
+else if (result == CancelResult.NotFound)
+{
+    <h1>Termin nicht gefunden</h1>
+    <p class="muted">Bitte überprüfe den Link aus deiner E-Mail.</p>
+}
+else
+{
+    <h1>Etwas ist schiefgelaufen</h1>
+    <p class="muted">Bitte versuche es später erneut.</p>
+}
+
+@code {
+    [Parameter] public string Token { get; set; } = "";
+
+    private CancelResult? result;
+    private bool busy;
+
+    private async Task CancelAppointment()
+    {
+        busy = true;
+        try
+        {
+            result = await Api.CancelAsync(Token);
+        }
+        catch (HttpRequestException)
+        {
+            result = CancelResult.Error;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

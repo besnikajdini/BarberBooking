@@ -16,6 +16,7 @@ public class Appointment
 
     public string CancelToken { get; set; } = Guid.NewGuid().ToString("N");
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? ConfirmationSentAt { get; set; }
     public DateTimeOffset? ReminderSentAt { get; set; }
 
     public Barber? Barber { get; set; }
