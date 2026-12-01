@@ -1,14 +1,28 @@
 ﻿using BarberBooking.Core.Entities;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace BarberBooking.Api.Data;
 
 public static class DevSeeder
 {
-    public static async Task SeedAsync(AppDbContext db)
+    public static async Task SeedAsync(AppDbContext db, IPasswordHasher<StaffUser> hasher)
     {
-        if (await db.Shops.AnyAsync()) return;
+        if (!await db.Shops.AnyAsync())
+            await SeedShopAsync(db);
 
+        if (!await db.StaffUsers.AnyAsync())
+        {
+            var shop = await db.Shops.FirstAsync();
+            var owner = new StaffUser { ShopId = shop.Id, Email = "owner@freshcuts.ch", Role = StaffRole.Owner };
+            owner.PasswordHash = hasher.HashPassword(owner, "Demo1234!");
+            db.StaffUsers.Add(owner);
+            await db.SaveChangesAsync();
+        }
+    }
+
+    private static async Task SeedShopAsync(AppDbContext db)
+    {
         var shop = new Shop { Name = "Fresh Cuts Aarau", Slug = "fresh-cuts-aarau" };
         var marco = new Barber { ShopId = shop.Id, Name = "Marco" };
         var luca = new Barber { ShopId = shop.Id, Name = "Luca" };

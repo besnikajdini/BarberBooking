@@ -197,6 +197,44 @@ namespace BarberBooking.Api.Data.Migrations
                     b.ToTable("Shops");
                 });
 
+            modelBuilder.Entity("BarberBooking.Core.Entities.StaffUser", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("BarberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BarberId");
+
+                    b.HasIndex("Email")
+                        .IsUnique();
+
+                    b.HasIndex("ShopId");
+
+                    b.ToTable("StaffUsers");
+                });
+
             modelBuilder.Entity("BarberBooking.Core.Entities.TimeOff", b =>
                 {
                     b.Property<Guid>("Id")
@@ -303,6 +341,20 @@ namespace BarberBooking.Api.Data.Migrations
                 {
                     b.HasOne("BarberBooking.Core.Entities.Shop", null)
                         .WithMany("Services")
+                        .HasForeignKey("ShopId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BarberBooking.Core.Entities.StaffUser", b =>
+                {
+                    b.HasOne("BarberBooking.Core.Entities.Barber", null)
+                        .WithMany()
+                        .HasForeignKey("BarberId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("BarberBooking.Core.Entities.Shop", null)
+                        .WithMany()
                         .HasForeignKey("ShopId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
