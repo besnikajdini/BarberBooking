@@ -1,0 +1,281 @@
+﻿@page "/{Slug}"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using BarberBooking.Web.Services
+@inject BookingApiClient Api
+
+<PageTitle>@(shop?.Name ?? "Termin buchen")</PageTitle>
+
+<div class="booking">
+    @if (loading)
+    {
+        <p class="muted">Laden…</p>
+    }
+    else if (shop is null)
+    {
+        <h1>Shop nicht gefunden</h1>
+        <p class="muted">Bitte überprüfe den Link.</p>
+    }
+    else
+    {
+        <header class="booking-header">
+            @if (step is > 1 and < 5)
+            {
+                <button class="link" @onclick="Back">← Zurück</button>
+            }
+            <p class="eyebrow">@shop.Name</p>
+            <h1>@StepTitle</h1>
+        </header>
+
+        <div class="step-content">
+            @if (step == 1)
+            {
+                <section class="list">
+                    @foreach (var barber in shop.Barbers)
+                    {
+                        <button class="item" @onclick="() => SelectBarber(barber)">
+                            <span class="item-title">@barber.Name</span>
+                            <span class="muted">›</span>
+                        </button>
+                    }
+                </section>
+            }
+            else if (step == 2)
+            {
+                <section class="list">
+                    @foreach (var service in shop.Services)
+                    {
+                        <button class="item" @onclick="() => SelectService(service)">
+                            <span>
+                                <span class="item-title">@service.Name</span>
+                                <span class="muted small">@service.DurationMinutes Min.</span>
+                            </span>
+                            <span>CHF @service.PriceChf.ToString("0.00", CultureInfo.InvariantCulture)</span>
+                        </button>
+                    }
+                </section>
+            }
+            else if (step == 3)
+            {
+                <section>
+                    <div class="days">
+                        @foreach (var day in days)
+                        {
+                            <button class="day @(day == selectedDate ? "selected" : "")" @onclick="() => SelectDate(day)">
+                                <span class="small">@day.ToString("ddd", De)</span>
+                                <span class="day-number">@day.Day</span>
+                                <span class="small muted">@day.ToString("MMM", De)</span>
+                            </button>
+                        }
+                    </div>
+
+                    @if (error is not null)
+                    {
+                        <p class="error">@error</p>
+                    }
+
+                    @if (loadingSlots)
+                    {
+                        <p class="muted">Freie Zeiten werden geladen…</p>
+                    }
+                    else if (slots.Count == 0)
+                    {
+                        <p class="muted">An diesem Tag sind keine Termine frei.</p>
+                    }
+                    else
+                    {
+                        <div class="slots">
+                            @foreach (var slot in slots)
+                            {
+                                <button class="slot" @onclick="() => SelectSlot(slot)">@slot.LocalTime</button>
+                            }
+                        </div>
+                    }
+                </section>
+            }
+            else if (step == 4)
+            {
+                <section>
+                    <div class="summary">
+                        <div>@selectedService!.Name · @selectedBarber!.Name</div>
+                        <div class="muted">@selectedDate.ToString("dddd, d. MMMM", De) · @selectedSlot!.LocalTime Uhr</div>
+                    </div>
+
+                    <EditForm Model="form" OnValidSubmit="Submit" class="form">
+                        <DataAnnotationsValidator />
+
+                        <label>
+                            Name
+                            <InputText @bind-Value="form.Name" autocomplete="name" />
+                        </label>
+                        <ValidationMessage For="() => form.Name" />
+
+                        <label>
+                            Telefonnummer
+                            <InputText @bind-Value="form.Phone" type="tel" autocomplete="tel" placeholder="079 123 45 67" />
+                        </label>
+                        <ValidationMessage For="() => form.Phone" />
+
+                        <label>
+                            E-Mail (optional)
+                            <InputText @bind-Value="form.Email" type="email" autocomplete="email" />
+                        </label>
+
+                        @if (error is not null)
+                        {
+                            <p class="error">@error</p>
+                        }
+
+                        <button type="submit" class="primary" disabled="@submitting">
+                            @(submitting ? "Wird gebucht…" : "Termin buchen")
+                        </button>
+                    </EditForm>
+                </section>
+            }
+            else
+            {
+                <section class="confirmation">
+                    <div class="check">✓</div>
+                    <p>@selectedService!.Name bei @selectedBarber!.Name</p>
+                    <p class="muted">@selectedDate.ToString("dddd, d. MMMM", De) um @selectedSlot!.LocalTime Uhr</p>
+                    <p class="muted small">Du erhältst vor deinem Termin eine Erinnerung.</p>
+                    <button class="primary" @onclick="Restart">Neuen Termin buchen</button>
+                </section>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Slug { get; set; } = "";
+
+    private static readonly CultureInfo De = new("de-CH");
+
+    private ShopDto? shop;
+    private bool loading = true;
+    private int step = 1;
+
+    private BarberDto? selectedBarber;
+    private ServiceDto? selectedService;
+    private DateOnly selectedDate;
+    private SlotDto? selectedSlot;
+
+    private List<DateOnly> days = [];
+    private List<SlotDto> slots = [];
+    private bool loadingSlots;
+
+    private BookingForm form = new();
+    private bool submitting;
+    private string? error;
+
+    private string StepTitle => step switch
+    {
+        1 => "Barber wählen",
+        2 => "Service wählen",
+        3 => "Datum & Uhrzeit",
+        4 => "Deine Angaben",
+        _ => "Termin bestätigt"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        shop = await Api.GetShopAsync(Slug);
+
+        var nowInZurich = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Europe/Zurich");
+        var today = DateOnly.FromDateTime(nowInZurich);
+        days = Enumerable.Range(0, 14).Select(today.AddDays).ToList();
+
+        loading = false;
+    }
+
+    private void SelectBarber(BarberDto barber)
+    {
+        selectedBarber = barber;
+        step = 2;
+    }
+
+    private async Task SelectService(ServiceDto service)
+    {
+        selectedService = service;
+        step = 3;
+        await SelectDate(days[0]);
+    }
+
+    private async Task SelectDate(DateOnly date)
+    {
+        selectedDate = date;
+        loadingSlots = true;
+        slots = [];
+        slots = await Api.GetSlotsAsync(Slug, selectedBarber!.Id, selectedService!.Id, date);
+        loadingSlots = false;
+    }
+
+    private void SelectSlot(SlotDto slot)
+    {
+        selectedSlot = slot;
+        error = null;
+        step = 4;
+    }
+
+    private void Back()
+    {
+        error = null;
+        step--;
+    }
+
+    private async Task Submit()
+    {
+        submitting = true;
+        error = null;
+
+        var request = new CreateAppointmentRequest(
+            selectedBarber!.Id,
+            selectedService!.Id,
+            selectedSlot!.StartUtc,
+            form.Name,
+            form.Phone,
+            string.IsNullOrWhiteSpace(form.Email) ? null : form.Email);
+
+        var (result, _) = await Api.BookAsync(Slug, request);
+        submitting = false;
+
+        switch (result)
+        {
+            case BookingResult.Success:
+                step = 5;
+                break;
+            case BookingResult.SlotTaken:
+                error = "Dieser Termin wurde gerade vergeben. Bitte wähle eine andere Zeit.";
+                step = 3;
+                await SelectDate(selectedDate);
+                break;
+            default:
+                error = "Etwas ist schiefgelaufen. Bitte versuche es erneut.";
+                break;
+        }
+    }
+
+    private void Restart()
+    {
+        selectedBarber = null;
+        selectedService = null;
+        selectedSlot = null;
+        slots = [];
+        form = new();
+        error = null;
+        step = 1;
+    }
+
+    private class BookingForm
+    {
+        [Required(ErrorMessage = "Bitte gib deinen Namen ein.")]
+        public string Name { get; set; } = "";
+
+        [Required(ErrorMessage = "Bitte gib deine Telefonnummer ein.")]
+        [RegularExpression(@"^\+?[0-9 ]{9,16}$", ErrorMessage = "Bitte gib eine gültige Telefonnummer ein.")]
+        public string Phone { get; set; } = "";
+
+        public string? Email { get; set; }
+    }
+}
