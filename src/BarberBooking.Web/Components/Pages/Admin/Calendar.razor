@@ -1,0 +1,333 @@
+﻿@page "/admin"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using BarberBooking.Web.Services
+@inject AdminApiClient Api
+@inject AuthSession Session
+@inject NavigationManager Nav
+
+<PageTitle>Kalender · BarberBooking</PageTitle>
+
+<div class="admin">
+    @if (error is not null)
+    {
+        <p class="error">@error</p>
+    }
+
+    @if (shop is null)
+    {
+        <p class="muted">Laden…</p>
+    }
+    else
+    {
+        <div class="admin-content">
+            <header class="admin-header">
+                <div>
+                    <p class="eyebrow">@shop.Name</p>
+                    <h1>Kalender</h1>
+                </div>
+                <button class="link" @onclick="Logout">Abmelden</button>
+            </header>
+
+            <div class="date-nav">
+                <button class="icon-btn" @onclick="() => ChangeDay(-1)">‹</button>
+                <button class="date-label" @onclick="GoToToday">
+                    <span>@selectedDate.ToString("dddd, d. MMMM", De)</span>
+                    <span class="muted small">@(selectedDate == today ? "Heute" : "Zu heute springen")</span>
+                </button>
+                <button class="icon-btn" @onclick="() => ChangeDay(1)">›</button>
+            </div>
+
+            <div class="chips">
+                <button class="chip @(barberFilter is null ? "selected" : "")" @onclick="() => SetFilter(null)">Alle</button>
+                @foreach (var barber in shop.Barbers)
+                {
+                    <button class="chip @(barberFilter == barber.Id ? "selected" : "")" @onclick="() => SetFilter(barber.Id)">@barber.Name</button>
+                }
+            </div>
+
+            <p class="muted small">@ActiveCount Termine · @CompletedCount erledigt</p>
+
+            @if (showForm)
+            {
+                <section class="card">
+                    <h2>Neuer Termin · @selectedDate.ToString("d. MMMM", De)</h2>
+                    <EditForm Model="newAppointment" OnValidSubmit="CreateAppointment" class="form">
+                        <DataAnnotationsValidator />
+
+                        <label>
+                            Barber
+                            <InputSelect @bind-Value="newAppointment.BarberId">
+                                @foreach (var b in shop.Barbers)
+                                {
+                                    <option value="@b.Id">@b.Name</option>
+                                }
+                            </InputSelect>
+                        </label>
+
+                        <label>
+                            Service
+                            <InputSelect @bind-Value="newAppointment.ServiceId">
+                                @foreach (var s in shop.Services)
+                                {
+                                    <option value="@s.Id">@s.Name (@s.DurationMinutes Min.)</option>
+                                }
+                            </InputSelect>
+                        </label>
+
+                        <label>
+                            Uhrzeit
+                            <InputText type="time" @bind-Value="newAppointment.Time" />
+                        </label>
+                        <ValidationMessage For="() => newAppointment.Time" />
+
+                        <label>
+                            Name
+                            <InputText @bind-Value="newAppointment.Name" />
+                        </label>
+                        <ValidationMessage For="() => newAppointment.Name" />
+
+                        <label>
+                            Telefonnummer
+                            <InputText type="tel" @bind-Value="newAppointment.Phone" />
+                        </label>
+                        <ValidationMessage For="() => newAppointment.Phone" />
+
+                        @if (formError is not null)
+                        {
+                            <p class="error">@formError</p>
+                        }
+
+                        <div class="form-buttons">
+                            <button type="button" class="secondary" @onclick="CloseForm">Abbrechen</button>
+                            <button type="submit" class="primary" disabled="@saving">Speichern</button>
+                        </div>
+                    </EditForm>
+                </section>
+            }
+            else
+            {
+                <button class="secondary add-button" @onclick="OpenForm">+ Termin hinzufügen</button>
+            }
+
+            <div class="appointments">
+                @if (loadingAppointments)
+                {
+                    <p class="muted">Laden…</p>
+                }
+                else if (!VisibleAppointments.Any())
+                {
+                    <p class="muted empty">Keine Termine an diesem Tag.</p>
+                }
+                else
+                {
+                    <div class="appointment-list">
+                        @foreach (var a in VisibleAppointments)
+                        {
+                            <article class="appointment status-@a.Status.ToLowerInvariant()">
+                                <div class="appointment-time">
+                                    <span>@a.LocalStart</span>
+                                    <span class="muted small">@a.LocalEnd</span>
+                                </div>
+                                <div class="appointment-body">
+                                    <div class="appointment-title">@a.CustomerName</div>
+                                    <div class="muted small">@a.ServiceName · @a.BarberName</div>
+                                    <a class="small phone" href="tel:@a.CustomerPhone">@a.CustomerPhone</a>
+
+                                    @if (a.Status == "Booked")
+                                    {
+                                        <div class="actions">
+                                            <button class="action" @onclick='() => SetStatus(a, "Completed")'>Erledigt</button>
+                                            <button class="action" @onclick='() => SetStatus(a, "NoShow")'>No-Show</button>
+                                            <button class="action danger" @onclick='() => SetStatus(a, "Cancelled")'>Stornieren</button>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge">@StatusLabel(a.Status)</span>
+                                    }
+                                </div>
+                            </article>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly CultureInfo De = new("de-CH");
+    private static readonly TimeZoneInfo Zurich = TimeZoneInfo.FindSystemTimeZoneById("Europe/Zurich");
+
+    private ShopDto? shop;
+    private List<AdminAppointmentDto> appointments = [];
+    private DateOnly today;
+    private DateOnly selectedDate;
+    private Guid? barberFilter;
+    private bool loadingAppointments;
+    private string? error;
+
+    private bool showForm;
+    private NewAppointmentModel newAppointment = new();
+    private bool saving;
+    private string? formError;
+
+    private IEnumerable<AdminAppointmentDto> VisibleAppointments =>
+        appointments.Where(a => barberFilter is null || a.BarberId == barberFilter);
+
+    private int ActiveCount => VisibleAppointments.Count(a => a.Status != "Cancelled");
+    private int CompletedCount => VisibleAppointments.Count(a => a.Status == "Completed");
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Session.RestoreAsync();
+        if (!Session.IsLoggedIn)
+        {
+            Nav.NavigateTo("/admin/login");
+            return;
+        }
+
+        today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, Zurich));
+        selectedDate = today;
+
+        await RunAsync(async () =>
+        {
+            shop = await Api.GetShopAsync();
+            await LoadAppointments();
+        });
+    }
+
+    // gestisce in un posto solo: token scaduto → login, server spento → messaggio
+    private async Task RunAsync(Func<Task> action)
+    {
+        try
+        {
+            error = null;
+            await action();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            await Session.LogoutAsync();
+            Nav.NavigateTo("/admin/login");
+        }
+        catch (HttpRequestException)
+        {
+            error = "Server nicht erreichbar. Bitte versuche es später erneut.";
+        }
+    }
+
+    private async Task LoadAppointments()
+    {
+        loadingAppointments = true;
+        try
+        {
+            appointments = await Api.GetAppointmentsAsync(selectedDate);
+        }
+        finally
+        {
+            loadingAppointments = false;
+        }
+    }
+
+    private Task ChangeDay(int days) => RunAsync(async () =>
+    {
+        selectedDate = selectedDate.AddDays(days);
+        showForm = false;
+        await LoadAppointments();
+    });
+
+    private Task GoToToday() => RunAsync(async () =>
+    {
+        selectedDate = today;
+        await LoadAppointments();
+    });
+
+    private void SetFilter(Guid? barberId) => barberFilter = barberId;
+
+    private Task SetStatus(AdminAppointmentDto appointment, string status) => RunAsync(async () =>
+    {
+        await Api.UpdateStatusAsync(appointment.Id, status);
+        await LoadAppointments();
+    });
+
+    private void OpenForm()
+    {
+        newAppointment = new NewAppointmentModel
+        {
+            BarberId = (barberFilter ?? shop!.Barbers.First().Id).ToString(),
+            ServiceId = shop!.Services.First().Id.ToString()
+        };
+        formError = null;
+        showForm = true;
+    }
+
+    private void CloseForm() => showForm = false;
+
+    private async Task CreateAppointment()
+    {
+        saving = true;
+        formError = null;
+
+        await RunAsync(async () =>
+        {
+            var time = TimeOnly.ParseExact(newAppointment.Time, "HH:mm", CultureInfo.InvariantCulture);
+            var startUtc = new DateTimeOffset(
+                TimeZoneInfo.ConvertTimeToUtc(selectedDate.ToDateTime(time), Zurich), TimeSpan.Zero);
+
+            var result = await Api.CreateAppointmentAsync(new ManualAppointmentRequest(
+                Guid.Parse(newAppointment.BarberId),
+                Guid.Parse(newAppointment.ServiceId),
+                startUtc,
+                newAppointment.Name,
+                newAppointment.Phone));
+
+            switch (result)
+            {
+                case BookingResult.Success:
+                    showForm = false;
+                    await LoadAppointments();
+                    break;
+                case BookingResult.SlotTaken:
+                    formError = "Der Barber hat zu dieser Zeit schon einen Termin.";
+                    break;
+                default:
+                    formError = "Der Termin konnte nicht gespeichert werden.";
+                    break;
+            }
+        });
+
+        saving = false;
+    }
+
+    private async Task Logout()
+    {
+        await Session.LogoutAsync();
+        Nav.NavigateTo("/admin/login");
+    }
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "Completed" => "Erledigt",
+        "NoShow" => "No-Show",
+        "Cancelled" => "Storniert",
+        _ => status
+    };
+
+    private class NewAppointmentModel
+    {
+        public string BarberId { get; set; } = "";
+        public string ServiceId { get; set; } = "";
+
+        [Required(ErrorMessage = "Bitte wähle eine Uhrzeit.")]
+        [RegularExpression(@"^\d{2}:\d{2}$", ErrorMessage = "Ungültige Uhrzeit.")]
+        public string Time { get; set; } = "";
+
+        [Required(ErrorMessage = "Bitte gib einen Namen ein.")]
+        public string Name { get; set; } = "";
+
+        [Required(ErrorMessage = "Bitte gib eine Telefonnummer ein.")]
+        public string Phone { get; set; } = "";
+    }
+}

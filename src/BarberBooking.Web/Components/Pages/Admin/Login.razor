@@ -1,0 +1,83 @@
+﻿@page "/admin/login"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using System.ComponentModel.DataAnnotations
+@using BarberBooking.Web.Services
+@inject AdminApiClient Api
+@inject AuthSession Session
+@inject NavigationManager Nav
+
+<PageTitle>Login · BarberBooking</PageTitle>
+
+<p class="eyebrow">BarberBooking</p>
+<h1>Barber Login</h1>
+
+<EditForm Model="model" OnValidSubmit="Submit" class="form">
+    <DataAnnotationsValidator />
+
+    <label>
+        E-Mail
+        <InputText @bind-Value="model.Email" type="email" autocomplete="username" />
+    </label>
+    <ValidationMessage For="() => model.Email" />
+
+    <label>
+        Passwort
+        <InputText @bind-Value="model.Password" type="password" autocomplete="current-password" />
+    </label>
+    <ValidationMessage For="() => model.Password" />
+
+    @if (error is not null)
+    {
+        <p class="error">@error</p>
+    }
+
+    <button type="submit" class="primary" disabled="@busy">@(busy ? "Anmelden…" : "Anmelden")</button>
+</EditForm>
+
+@code {
+    private LoginModel model = new();
+    private string? error;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Session.RestoreAsync();
+        if (Session.IsLoggedIn) Nav.NavigateTo("/admin");
+    }
+
+    private async Task Submit()
+    {
+        busy = true;
+        error = null;
+
+        try
+        {
+            var result = await Api.LoginAsync(model.Email, model.Password);
+            if (result is null)
+            {
+                error = "E-Mail oder Passwort ist falsch.";
+                return;
+            }
+
+            await Session.LoginAsync(new SessionData(result.Token, result.ShopName, result.ShopSlug, result.ExpiresAt));
+            Nav.NavigateTo("/admin");
+        }
+        catch (HttpRequestException)
+        {
+            error = "Server nicht erreichbar. Bitte versuche es später erneut.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private class LoginModel
+    {
+        [Required(ErrorMessage = "Bitte gib deine E-Mail ein.")]
+        public string Email { get; set; } = "";
+
+        [Required(ErrorMessage = "Bitte gib dein Passwort ein.")]
+        public string Password { get; set; } = "";
+    }
+}
