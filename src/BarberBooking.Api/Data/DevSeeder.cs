@@ -19,6 +19,8 @@ public static class DevSeeder
             db.StaffUsers.Add(owner);
             await db.SaveChangesAsync();
         }
+
+        await BackfillDemoBrandingAsync(db);
     }
 
     private static async Task SeedShopAsync(AppDbContext db)
@@ -49,6 +51,19 @@ public static class DevSeeder
         shop.Services.Add(new Service { ShopId = shop.Id, Name = "Kinderhaarschnitt", DurationMinutes = 20, PriceChf = 25 });
 
         db.Shops.Add(shop);
+        await db.SaveChangesAsync();
+    }
+
+    // completa il negozio demo già esistente con i nuovi campi
+    private static async Task BackfillDemoBrandingAsync(AppDbContext db)
+    {
+        var shop = await db.Shops.Include(s => s.Barbers).FirstOrDefaultAsync(s => s.Slug == "fresh-cuts-aarau");
+        if (shop is null) return;
+
+        shop.Tagline ??= "Barbershop · Aarau";
+        foreach (var barber in shop.Barbers)
+            barber.Title ??= barber.Name == "Marco" ? "Fade-Spezialist" : "Bart & Klassiker";
+
         await db.SaveChangesAsync();
     }
 }

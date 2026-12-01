@@ -37,13 +37,7 @@ public static class AdminEndpoints
             .FirstOrDefaultAsync(s => s.Id == shopId);
         if (shop is null) return Results.NotFound();
 
-        return Results.Ok(new ShopDto(
-            shop.Name,
-            shop.Slug,
-            shop.Barbers.Where(b => b.IsActive).OrderBy(b => b.Name)
-                .Select(b => new BarberDto(b.Id, b.Name)).ToList(),
-            shop.Services.Where(s => s.IsActive).OrderBy(s => s.Name)
-                .Select(s => new ServiceDto(s.Id, s.Name, s.DurationMinutes, s.PriceChf)).ToList()));
+        return Results.Ok(shop.ToDto());
     }
 
     private static async Task<IResult> GetAppointments(DateOnly date, ClaimsPrincipal user, AppDbContext db)
