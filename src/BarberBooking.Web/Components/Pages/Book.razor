@@ -5,53 +5,104 @@
 @using BarberBooking.Web.Services
 @inject BookingApiClient Api
 
-<PageTitle>@(shop?.Name ?? "Termin buchen")</PageTitle>
+<PageTitle>@(shop is null ? "Termin buchen" : $"Termin buchen · {shop.Name}")</PageTitle>
 
 <div class="booking">
     @if (loading)
     {
-        <p class="muted">Laden…</p>
+        <div class="loading"><span class="spinner"></span></div>
     }
     else if (shop is null)
     {
-        <h1>Shop nicht gefunden</h1>
-        <p class="muted">Bitte überprüfe den Link.</p>
+        <div class="empty-state">
+            <h1>Shop nicht gefunden</h1>
+            <p class="muted">Bitte überprüfe den Link.</p>
+        </div>
     }
     else
     {
-        <header class="booking-header">
-            @if (step is > 1 and < 5)
+        <header class="hero">
+            @if (!string.IsNullOrEmpty(shop.LogoUrl))
             {
-                <button class="link" @onclick="Back">← Zurück</button>
+                <img class="hero-logo" src="@shop.LogoUrl" alt="@shop.Name" />
             }
-            <p class="eyebrow">@shop.Name</p>
-            <h1>@StepTitle</h1>
+            else
+            {
+                <div class="hero-mark">@Initials(shop.Name)</div>
+            }
+            <h1 class="brand">@shop.Name</h1>
+            @if (!string.IsNullOrEmpty(shop.Tagline))
+            {
+                <p class="tagline">@shop.Tagline</p>
+            }
         </header>
 
-        <div class="step-content">
+        <div class="flow">
+            @if (step < 5)
+            {
+                <div class="step-head">
+                    @if (step > 1)
+                    {
+                        <button class="back" @onclick="Back" aria-label="Zurück">←</button>
+                    }
+                    <div>
+                        <p class="step-count">Schritt @step von 4</p>
+                        <h2 class="step-title">@StepTitle</h2>
+                    </div>
+                </div>
+                <div class="progress"><span style="width: @(step * 25)%"></span></div>
+            }
+
+            @if (step is 2 or 3)
+            {
+                <div class="selection">
+                    <span class="pill">@selectedBarber!.Name</span>
+                    @if (step == 3)
+                    {
+                        <span class="pill">@selectedService!.Name</span>
+                    }
+                </div>
+            }
+
             @if (step == 1)
             {
-                <section class="list">
+                <section class="cards">
                     @foreach (var barber in shop.Barbers)
                     {
-                        <button class="item" @onclick="() => SelectBarber(barber)">
-                            <span class="item-title">@barber.Name</span>
-                            <span class="muted">›</span>
+                        <button class="barber-card" @onclick="() => SelectBarber(barber)">
+                            <span class="barber-info">
+                                <span class="barber-name">@barber.Name</span>
+                                @if (!string.IsNullOrEmpty(barber.Title))
+                                {
+                                    <span class="barber-title">@barber.Title</span>
+                                }
+                                <span class="card-cta">Termin wählen →</span>
+                            </span>
+                            <span class="barber-photo">
+                                @if (!string.IsNullOrEmpty(barber.PhotoUrl))
+                                {
+                                    <img src="@barber.PhotoUrl" alt="@barber.Name" />
+                                }
+                                else
+                                {
+                                    <span class="initials">@Initials(barber.Name)</span>
+                                }
+                            </span>
                         </button>
                     }
                 </section>
             }
             else if (step == 2)
             {
-                <section class="list">
+                <section class="cards">
                     @foreach (var service in shop.Services)
                     {
-                        <button class="item" @onclick="() => SelectService(service)">
-                            <span>
-                                <span class="item-title">@service.Name</span>
-                                <span class="muted small">@service.DurationMinutes Min.</span>
+                        <button class="service-card" @onclick="() => SelectService(service)">
+                            <span class="service-info">
+                                <span class="service-name">@service.Name</span>
+                                <span class="service-meta">@service.DurationMinutes Min.</span>
                             </span>
-                            <span>CHF @service.PriceChf.ToString("0.00", CultureInfo.InvariantCulture)</span>
+                            <span class="price">CHF @Price(service.PriceChf)</span>
                         </button>
                     }
                 </section>
@@ -63,9 +114,9 @@
                         @foreach (var day in days)
                         {
                             <button class="day @(day == selectedDate ? "selected" : "")" @onclick="() => SelectDate(day)">
-                                <span class="small">@day.ToString("ddd", De)</span>
+                                <span class="day-name">@day.ToString("ddd", De).TrimEnd('.')</span>
                                 <span class="day-number">@day.Day</span>
-                                <span class="small muted">@day.ToString("MMM", De)</span>
+                                <span class="day-month">@day.ToString("MMM", De)</span>
                             </button>
                         }
                     </div>
@@ -77,18 +128,24 @@
 
                     @if (loadingSlots)
                     {
-                        <p class="muted">Freie Zeiten werden geladen…</p>
+                        <div class="loading" style="min-height: 120px"><span class="spinner"></span></div>
                     }
                     else if (slots.Count == 0)
                     {
-                        <p class="muted">An diesem Tag sind keine Termine frei.</p>
+                        <p class="muted empty">An diesem Tag sind keine Termine frei.</p>
                     }
                     else
                     {
-                        <div class="slots">
-                            @foreach (var slot in slots)
+                        <div>
+                            @foreach (var group in SlotGroups)
                             {
-                                <button class="slot" @onclick="() => SelectSlot(slot)">@slot.LocalTime</button>
+                                <p class="slot-group">@group.Label</p>
+                                <div class="slots">
+                                    @foreach (var slot in group.Slots)
+                                    {
+                                        <button class="slot" @onclick="() => SelectSlot(slot)">@slot.LocalTime</button>
+                                    }
+                                </div>
                             }
                         </div>
                     }
@@ -97,17 +154,14 @@
             else if (step == 4)
             {
                 <section>
-                    <div class="summary">
-                        <div>@selectedService!.Name · @selectedBarber!.Name</div>
-                        <div class="muted">@selectedDate.ToString("dddd, d. MMMM", De) · @selectedSlot!.LocalTime Uhr</div>
-                    </div>
+                    @Summary
 
                     <EditForm Model="form" OnValidSubmit="Submit" class="form">
                         <DataAnnotationsValidator />
 
                         <label>
                             Name
-                            <InputText @bind-Value="form.Name" autocomplete="name" />
+                            <InputText @bind-Value="form.Name" autocomplete="name" placeholder="Vor- und Nachname" />
                         </label>
                         <ValidationMessage For="() => form.Name" />
 
@@ -118,8 +172,8 @@
                         <ValidationMessage For="() => form.Phone" />
 
                         <label>
-                            E-Mail (optional)
-                            <InputText @bind-Value="form.Email" type="email" autocomplete="email" />
+                            E-Mail (für Bestätigung & Erinnerung)
+                            <InputText @bind-Value="form.Email" type="email" autocomplete="email" placeholder="optional" />
                         </label>
 
                         @if (error is not null)
@@ -137,13 +191,19 @@
             {
                 <section class="confirmation">
                     <div class="check">✓</div>
-                    <p>@selectedService!.Name bei @selectedBarber!.Name</p>
-                    <p class="muted">@selectedDate.ToString("dddd, d. MMMM", De) um @selectedSlot!.LocalTime Uhr</p>
-                    <p class="muted small">Du erhältst vor deinem Termin eine Erinnerung.</p>
-                    <button class="primary" @onclick="Restart">Neuen Termin buchen</button>
+                    <h2 class="step-title">Bis bald!</h2>
+                    <p class="muted">Dein Termin ist gebucht.</p>
+                    @Summary
+                    @if (!string.IsNullOrWhiteSpace(form.Email))
+                    {
+                        <p class="muted small">Eine Bestätigung wurde an @form.Email gesendet.</p>
+                    }
+                    <button class="secondary" @onclick="Restart">Weiteren Termin buchen</button>
                 </section>
             }
         </div>
+
+        <footer class="powered">Online-Buchung mit <strong>BarberBooking</strong></footer>
     }
 </div>
 
@@ -171,12 +231,30 @@
 
     private string StepTitle => step switch
     {
-        1 => "Barber wählen",
-        2 => "Service wählen",
-        3 => "Datum & Uhrzeit",
-        4 => "Deine Angaben",
-        _ => "Termin bestätigt"
+        1 => "Wähle deinen Barber",
+        2 => "Wähle einen Service",
+        3 => "Wann passt es dir?",
+        _ => "Deine Angaben"
     };
+
+    // orari divisi per fascia: più facili da leggere
+    private IEnumerable<(string Label, List<SlotDto> Slots)> SlotGroups =>
+        new (string Label, Func<int, bool> InRange)[]
+        {
+            ("Vormittag", h => h < 12),
+            ("Nachmittag", h => h >= 12 && h < 17),
+            ("Abend", h => h >= 17)
+        }
+        .Select(g => (g.Label, slots.Where(s => g.InRange(int.Parse(s.LocalTime[..2]))).ToList()))
+        .Where(g => g.Item2.Count > 0);
+
+    private RenderFragment Summary => @<div class="summary">
+        <div class="summary-row"><span>Service</span><span>@selectedService?.Name</span></div>
+        <div class="summary-row"><span>Barber</span><span>@selectedBarber?.Name</span></div>
+        <div class="summary-row"><span>Datum</span><span>@selectedDate.ToString("ddd, d. MMMM", De)</span></div>
+        <div class="summary-row"><span>Uhrzeit</span><span>@selectedSlot?.LocalTime Uhr</span></div>
+        <div class="summary-row total"><span>Preis</span><span>CHF @Price(selectedService?.PriceChf ?? 0)</span></div>
+    </div>;
 
     protected override async Task OnInitializedAsync()
     {
@@ -266,6 +344,11 @@
         error = null;
         step = 1;
     }
+
+    private static string Initials(string name) =>
+        string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w => char.ToUpper(w[0])));
+
+    private static string Price(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 
     private class BookingForm
     {

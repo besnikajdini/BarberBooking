@@ -5,9 +5,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BarberBooking.Api.Endpoints;
 
-public record ShopDto(string Name, string Slug, List<BarberDto> Barbers, List<ServiceDto> Services);
-public record BarberDto(Guid Id, string Name);
-public record ServiceDto(Guid Id, string Name, int DurationMinutes, decimal PriceChf);
+
+
+
 public record SlotDto(DateTimeOffset StartUtc, string LocalTime);
 public record CreateAppointmentRequest(Guid BarberId, Guid ServiceId, DateTimeOffset StartUtc, string Name, string Phone, string? Email);
 public record AppointmentCreatedDto(Guid Id, string CancelToken, DateTimeOffset StartUtc, DateTimeOffset EndUtc);
@@ -33,13 +33,7 @@ public static class BookingEndpoints
 
         if (shop is null) return Results.NotFound();
 
-        return Results.Ok(new ShopDto(
-            shop.Name,
-            shop.Slug,
-            shop.Barbers.Where(b => b.IsActive).OrderBy(b => b.Name)
-                .Select(b => new BarberDto(b.Id, b.Name)).ToList(),
-            shop.Services.Where(s => s.IsActive).OrderBy(s => s.Name)
-                .Select(s => new ServiceDto(s.Id, s.Name, s.DurationMinutes, s.PriceChf)).ToList()));
+        return Results.Ok(shop.ToDto());
     }
 
     private static async Task<IResult> GetAvailability(

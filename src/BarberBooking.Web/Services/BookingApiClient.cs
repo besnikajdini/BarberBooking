@@ -4,8 +4,8 @@ using System.Net.Http.Json;
 
 namespace BarberBooking.Web.Services;
 
-public record ShopDto(string Name, string Slug, List<BarberDto> Barbers, List<ServiceDto> Services);
-public record BarberDto(Guid Id, string Name);
+public record ShopDto(string Name, string Slug, string? Tagline, string? LogoUrl, List<BarberDto> Barbers, List<ServiceDto> Services);
+public record BarberDto(Guid Id, string Name, string? Title, string? PhotoUrl);
 public record ServiceDto(Guid Id, string Name, int DurationMinutes, decimal PriceChf);
 public record SlotDto(DateTimeOffset StartUtc, string LocalTime);
 public record CreateAppointmentRequest(Guid BarberId, Guid ServiceId, DateTimeOffset StartUtc, string Name, string Phone, string? Email);
